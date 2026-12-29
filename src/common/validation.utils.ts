@@ -100,3 +100,33 @@ export function validatePassword(password: string, minLength = 6): ValidationRes
   }
   return { valid: true };
 }
+
+// ============================================================================
+// مساعدات التحقق من القيم اللي بتتكتب في قاعدة البيانات مباشرة
+// ============================================================================
+
+export const ATTENDANCE_STATUSES = ["حاضر", "غائب", "متأخر"] as const;
+export const PAYMENT_STATUSES = ["paid", "unpaid", "exempt"] as const;
+
+/** تاريخ بصيغة YYYY-MM-DD وموجود فعلاً في التقويم */
+export function isISODate(value: any): boolean {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** شهر بصيغة YYYY-MM */
+export function isMonthKey(value: any): boolean {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}$/.test(value)) return false;
+  const m = Number(value.slice(5, 7));
+  return m >= 1 && m <= 12;
+}
+
+/** رقم غير سالب، أو null لو القيمة مش رقم صالح */
+export function toNonNegativeNumber(value: any): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}

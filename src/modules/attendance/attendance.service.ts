@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { AttendanceRecord, Student } from "../../schemas";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
+import { ATTENDANCE_STATUSES, isISODate } from "../../common/validation.utils";
 
 @Injectable()
 export class AttendanceService {
@@ -13,11 +14,17 @@ export class AttendanceService {
 
   async markOne(user: CurrentUserPayload, studentId: string, date: string, status: string) {
     if (!studentId || !date || !status) throw new BadRequestException("studentId, date, status مطلوبة");
+    if (!isISODate(date)) throw new BadRequestException("date غير صالح — الصيغة المطلوبة YYYY-MM-DD");
+    if (!(ATTENDANCE_STATUSES as readonly string[]).includes(status)) {
+      throw new BadRequestException("status غير صالح — القيم المسموحة: حاضر، غائب، متأخر");
+    }
+
+    const student = await this.studentModel.findOne({ id: studentId }, { group_id: 1 }).lean();
+    if (!student) throw new NotFoundException("الطالب غير موجود");
 
     if (user.role === "teacher") {
       const groupIds = (user as any).groupIds || [];
-      const student = await this.studentModel.findOne({ id: studentId }).lean();
-      if (!student || !groupIds.includes(student.group_id)) {
+      if (!groupIds.includes(student.group_id)) {
         throw new ForbiddenException("ليس لديك صلاحية لتسجيل حضور هذا الطالب");
       }
     }
@@ -25,7 +32,7 @@ export class AttendanceService {
     await this.attendanceModel.findOneAndUpdate(
       { student_id: studentId, date },
       { student_id: studentId, date, status },
-      { upsert: true },
+      { upsert: true, runValidators: true, setDefaultsOnInsert: true },
     );
 
     return { message: "تم التسجيل" };
@@ -33,10 +40,22 @@ export class AttendanceService {
 
   async markBulk(user: CurrentUserPayload, date: string, entries: { studentId: string; status: string }[]) {
     if (!date || !entries?.length) throw new BadRequestException("date و entries مطلوبة");
+    if (!isISODate(date)) throw new BadRequestException("date غير صالح — الصيغة المطلوبة YYYY-MM-DD");
+
+    for (const entry of entries) {
+      if (!entry?.studentId) throw new BadRequestException("studentId مطلوب لكل طالب");
+      if (!(ATTENDANCE_STATUSES as readonly string[]).includes(entry.status)) {
+        throw new BadRequestException(`status غير صالح للطالب ${entry.studentId} — القيم المسموحة: حاضر، غائب، متأخر`);
+      }
+    }
+
+    // الطلاب لازم يكونوا موجودين فعلاً — عشان ما نسجلش حضور لطالب مش موجود
+    const studentIds = [...new Set(entries.map((e) => e.studentId))];
+    const found = await this.studentModel.countDocuments({ id: { $in: studentIds } });
+    if (found !== studentIds.length) throw new NotFoundException("بعض الطلاب غير موجودين");
 
     if (user.role === "teacher") {
       const groupIds = (user as any).groupIds || [];
-      const studentIds = entries.map((e) => e.studentId);
       const count = await this.studentModel.countDocuments({ id: { $in: studentIds }, group_id: { $in: groupIds } });
       if (count !== studentIds.length) throw new ForbiddenException("بعض الطلاب لا ينتمون لمجموعتك");
     }
@@ -45,7 +64,7 @@ export class AttendanceService {
       await this.attendanceModel.findOneAndUpdate(
         { student_id: entry.studentId, date },
         { student_id: entry.studentId, date, status: entry.status },
-        { upsert: true },
+        { upsert: true, runValidators: true, setDefaultsOnInsert: true },
       );
     }
 
