@@ -41,3 +41,35 @@
 ---
 
 ## 2. الهيكل التنظيمي للمشروع
+
+---
+
+## 3. المحتوى القرآني (QuranEnc / HadeethEnc)
+
+المشروع مابيخزّنش أي نص قرآني أو ترجمة أو تفسير أو حديث: كل النص بيتجاب من **QuranEnc** وقت الطلب، والأحاديث بتتقرأ من **HadeethEnc** عن طريق لينكاتهم الرسمية. ده شرط IslamHouse اللي وافقوا عليه (29 ديسمبر 2026) ومكتوب في `src/modules/quran-content/quran-attribution.ts`.
+
+### المسارات (كلها عامة، بدون توكن)
+
+| المسار | الوصف |
+|---|---|
+| `GET /api/v1/quran-content/sources` | قائمة المصادر (ترجمات + تفسير) وكل واحد بسطر مصدره. `?kind=translation` أو `?kind=tafsir` للفلترة |
+| `GET /api/v1/quran-content/sources/:key/sura/:sura` | سورة كاملة من مصدر معيّن، وكل آية/مقطع معاه سطر المصدر |
+| `GET /api/v1/quran-content/sources/:key/aya/:sura/:aya` | آية واحدة من مصدر معيّن |
+| `GET /api/v1/quran-content/hadith-sources` | لينكات HadeethEnc الرسمية + سطر النسبة (مفيش أي بيانات حديث هنا) |
+| `GET /api/v1/quran-content/status` | حالة الكاش وإصدار كل مصدر — للمراجعة قبل أي نشر |
+
+### قواعد النسبة (زي ما الشروط نصّت)
+
+* مع كل ترجمة ومع «اليسير»: الاسم + رقم الإصدار + `Source: QuranEnc.com`.
+* تفسير السعدي: يُنسب لمؤلفه (عبد الرحمن بن ناصر السعدي) + `Source: QuranEnc.com`.
+* التفسير الميسر: يُنسب لناشره (مجمع الملك فهد لطباعة المصحف الشريف) + `Source: QuranEnc.com`.
+* مع كل حديث: `Source: HadeethEnc.com`.
+
+### متغيرات البيئة
+
+```
+QURANENC_BASE_URL=https://quranenc.com/api/v1   # من غير مفتاح
+QURAN_CONTENT_CACHE_TTL_SECONDS=21600            # 6 ساعات
+```
+
+الكاش في الذاكرة (على Vercel بينزل مع كل cold start، وده مقبول لأنه بيحتفظ برقم الإصدار في الاستجابة). قبل أي نشر جديد راجع `/quran-content/status` واتأكد إن الإصدارات هي آخر إصدار من QuranEnc، وأي خطأ في النص يتبلّغ لـ admin@islamhouse.com.
