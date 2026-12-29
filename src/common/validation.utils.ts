@@ -130,3 +130,11 @@ export function toNonNegativeNumber(value: any): number | null {
   if (!Number.isFinite(n) || n < 0) return null;
   return n;
 }
+
+/** رقم صالح (موجب أو سالب)، أو null لو القيمة مش رقم */
+export function toFiniteNumber(value: any): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return n;
+}

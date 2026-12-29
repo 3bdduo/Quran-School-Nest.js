@@ -1,7 +1,10 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { Teacher, TeacherSalaryConfig, TeacherSalaryRecord } from "../../schemas";
+import { isISODate, isMonthKey, toFiniteNumber, toNonNegativeNumber } from "../../common/validation.utils";
+
+const SALARY_STATUSES = ["paid", "unpaid", "advance"];
 
 
 @Injectable()
@@ -67,12 +70,17 @@ export class SalariesService {
   }
 
   async setConfig(username: string, baseSalary: number, notes?: string) {
+    const base = toNonNegativeNumber(baseSalary);
+    if (base === null) throw new BadRequestException("baseSalary لازم يكون رقم غير سالب");
+    const teacher = await this.teacherModel.exists({ username });
+    if (!teacher) throw new NotFoundException("المعلم غير موجود");
+
     await this.configModel.findOneAndUpdate(
       { teacher_username: username },
-      { teacher_username: username, base_salary: baseSalary, notes: notes || null },
-      { upsert: true },
+      { teacher_username: username, base_salary: base, notes: notes || null },
+      { upsert: true, runValidators: true, setDefaultsOnInsert: true },
     );
-    return { username, baseSalary, notes };
+    return { username, baseSalary: base, notes };
   }
 
   async history(username: string) {
@@ -124,39 +132,61 @@ export class SalariesService {
   }
 
   async setMonth(username: string, monthKey: string, body: any) {
-    if (body.baseSalary !== undefined && body.baseSalary !== null && !isNaN(Number(body.baseSalary))) {
+    if (!isMonthKey(monthKey)) throw new BadRequestException("monthKey غير صالح — الصيغة المطلوبة YYYY-MM");
+    if (body?.status !== undefined && !SALARY_STATUSES.includes(body.status)) {
+      throw new BadRequestException("status غير صالح — القيم المسموحة: paid, unpaid, advance");
+    }
+
+    const teacher = await this.teacherModel.exists({ username });
+    if (!teacher) throw new NotFoundException("المعلم غير موجود");
+
+    let baseInput: number | null = null;
+    if (body?.baseSalary !== undefined && body?.baseSalary !== null && body?.baseSalary !== "") {
+      baseInput = toNonNegativeNumber(body.baseSalary);
+      if (baseInput === null) throw new BadRequestException("baseSalary لازم يكون رقم غير سالب");
+    }
+    if (baseInput !== null) {
       await this.configModel.findOneAndUpdate(
         { teacher_username: username },
-        { teacher_username: username, base_salary: Number(body.baseSalary) },
-        { upsert: true }
+        { teacher_username: username, base_salary: baseInput },
+        { upsert: true, runValidators: true, setDefaultsOnInsert: true }
       );
     }
     const config = await this.configModel.findOne({ teacher_username: username }).lean();
-    const baseSalary = body.baseSalary !== undefined && body.baseSalary !== null && !isNaN(Number(body.baseSalary))
-      ? Number(body.baseSalary)
-      : (config?.base_salary || 0);
-    const incentiveAmount = Number(body.incentiveAmount) || 0;
-    const deductionAmount = Number(body.deductionAmount) || 0;
+    const baseSalary = baseInput !== null ? baseInput : (config?.base_salary || 0);
+
+    const incentiveAmount = toFiniteNumber(body?.incentiveAmount) ?? 0;
+    const deductionAmount = toFiniteNumber(body?.deductionAmount) ?? 0;
     const netSalary = this.computeNet(baseSalary, incentiveAmount, deductionAmount);
+
+    let amount = netSalary;
+    if (body?.amount !== undefined && body?.amount !== null && body?.amount !== "") {
+      const paidAmount = toNonNegativeNumber(body.amount);
+      if (paidAmount === null) throw new BadRequestException("amount لازم يكون رقم غير سالب");
+      amount = paidAmount;
+    }
+    if (body?.paidDate && !isISODate(body.paidDate)) {
+      throw new BadRequestException("paidDate غير صالح — الصيغة المطلوبة YYYY-MM-DD");
+    }
 
     const record = await this.recordModel.findOneAndUpdate(
       { teacher_username: username, month_key: monthKey },
       {
         teacher_username: username,
         month_key: monthKey,
-        status: body.status || "paid",
+        status: body?.status || "paid",
         base_salary: baseSalary,
         incentive_amount: incentiveAmount,
-        incentive_reason: body.incentiveReason || null,
+        incentive_reason: body?.incentiveReason || null,
         deduction_amount: deductionAmount,
-        deduction_reason: body.deductionReason || null,
+        deduction_reason: body?.deductionReason || null,
         net_salary: netSalary,
-        amount: body.amount !== undefined && body.amount !== null ? Number(body.amount) : netSalary,
-        paid_date: body.paidDate || null,
-        note: body.note || null,
-        paid_by: body.paidBy || null,
+        amount,
+        paid_date: body?.paidDate || null,
+        note: body?.note || null,
+        paid_by: body?.paidBy || null,
       },
-      { upsert: true, new: true },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     ).lean();
 
     return record;
