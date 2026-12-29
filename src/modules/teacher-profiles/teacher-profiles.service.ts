@@ -3,6 +3,7 @@ import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { v4 as uuidv4 } from "uuid";
 import { TeacherProfile } from "../../schemas";
+import { BadRequestException } from "@nestjs/common";
 
 @Injectable()
 export class TeacherProfilesService {
@@ -41,11 +42,15 @@ export class TeacherProfilesService {
     if (body.ijazahs !== undefined) update.ijazahs = body.ijazahs;
     if (body.bio !== undefined) update.bio = body.bio;
     if (body.linkedUsername !== undefined) update.linked_username = body.linkedUsername;
-    if (body.displayOrder !== undefined) update.display_order = body.displayOrder;
+    if (body.displayOrder !== undefined) {
+      const order = Number(body.displayOrder);
+      if (!Number.isFinite(order)) throw new BadRequestException("displayOrder لازم يكون رقم");
+      update.display_order = order;
+    }
     if (body.published !== undefined) update.published = body.published;
     if (Object.keys(update).length === 0) throw new ConflictException("لا يوجد بيانات للتحديث");
 
-    const profile = await this.model.findOneAndUpdate({ id }, update, { new: true }).lean();
+    const profile = await this.model.findOneAndUpdate({ id }, update, { new: true, runValidators: true }).lean();
     if (!profile) throw new NotFoundException("بروفايل المعلم غير موجود");
     return profile;
   }

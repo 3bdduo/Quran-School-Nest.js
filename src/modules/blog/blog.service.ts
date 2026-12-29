@@ -3,6 +3,9 @@ import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { v4 as uuidv4 } from "uuid";
 import { BlogPost } from "../../schemas";
+import { BadRequestException } from "@nestjs/common";
+
+const BLOG_CATEGORIES = ["فوائد قرآنية", "تجويد", "تربية", "أخبار المدرسة"];
 
 function slugify(title: string, id: string) {
   const base = title
@@ -39,6 +42,9 @@ export class BlogService {
     if (!body.title || !body.content || !body.category) {
       throw new ConflictException("العنوان والمحتوى والتصنيف مطلوبين");
     }
+    if (!BLOG_CATEGORIES.includes(body.category)) {
+      throw new BadRequestException(`التصنيف غير صالح — القيم المسموحة: ${BLOG_CATEGORIES.join("، ")}`);
+    }
     const id = uuidv4();
     const slug = slugify(body.title, id);
     await this.model.create({
@@ -54,7 +60,12 @@ export class BlogService {
     if (body.title) update.title = body.title;
     if (body.content) update.content = body.content;
     if (body.excerpt !== undefined) update.excerpt = body.excerpt;
-    if (body.category) update.category = body.category;
+    if (body.category) {
+      if (!BLOG_CATEGORIES.includes(body.category)) {
+        throw new BadRequestException(`التصنيف غير صالح — القيم المسموحة: ${BLOG_CATEGORIES.join("، ")}`);
+      }
+      update.category = body.category;
+    }
     if (body.author) update.author = body.author;
     if (body.coverImage !== undefined) update.cover_image = body.coverImage;
     if (body.published !== undefined) {
@@ -63,7 +74,7 @@ export class BlogService {
     }
     if (Object.keys(update).length === 0) throw new ConflictException("لا يوجد بيانات للتحديث");
 
-    const post = await this.model.findOneAndUpdate({ id }, update, { new: true }).lean();
+    const post = await this.model.findOneAndUpdate({ id }, update, { new: true, runValidators: true }).lean();
     if (!post) throw new NotFoundException("المقال غير موجود");
     return post;
   }
