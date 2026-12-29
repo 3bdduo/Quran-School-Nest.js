@@ -5,6 +5,7 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { LogAction } from "../../common/decorators/log-action.decorator";
 import { ExportsService } from "./exports.service";
+import { localDateISO } from "../../common/date.utils";
 
 // ============================================================================
 // كل مسارات التصدير دي مخصوصة للأدمن الكبير بس، وبتطلع ملفات Word / Excel
@@ -105,7 +106,7 @@ export class ExportsController {
   @Roles("admin", "teacher")
   @LogAction("تصدير كشف حضور مجموعة تربوية إلى إكسل")
   async eduGroupAttendanceExcel(@Param("id") id: string, @Query("date") date: string, @Res() res: Response) {
-    const d = date || new Date().toISOString().slice(0, 10);
+    const d = date || localDateISO();
     const buffer = await this.service.eduGroupAttendanceExcel(id, d);
     this.sendXlsx(res, buffer, `كشف-حضور-التربوي-${d}.xlsx`);
   }

@@ -3,6 +3,7 @@ import { InjectConnection, InjectModel } from "@nestjs/mongoose";
 import { Connection, Model, mongo } from "mongoose";
 import * as path from "path";
 import { StoredFile, FileCategory } from "../../schemas";
+import { localDateISO } from "../../common/date.utils";
 
 const CATEGORY_MAP: Record<string, FileCategory> = {
   // مستندات
@@ -94,7 +95,7 @@ export class FilesVaultService {
     const now = new Date();
     const year = now.getFullYear().toString();
     const month = ARABIC_MONTHS[now.getMonth()];
-    const dateStr = now.toISOString().split("T")[0];
+    const dateStr = localDateISO(now);
 
     const displayName = body.name?.trim() || file.originalname;
     const isPublic = body.isPublic === "false" || body.isPublic === false ? false : true;

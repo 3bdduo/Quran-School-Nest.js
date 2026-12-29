@@ -7,6 +7,7 @@ import {
 } from "../../schemas";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
 import { isMonthKey } from "../../common/validation.utils";
+import { localDateISO, localMonthKey } from "../../common/date.utils";
 
 @Injectable()
 export class ReportsService {
@@ -94,7 +95,7 @@ export class ReportsService {
   async dashboardAttendance() {
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    const dateStr = thirtyDaysAgo.toISOString().slice(0, 10);
+    const dateStr = localDateISO(thirtyDaysAgo);
     const records = await this.attendanceModel.find({ date: { $gte: dateStr } }).lean();
 
     const dayMap: Record<string, { present: number; absent: number; excused: number }> = {};
@@ -115,7 +116,7 @@ export class ReportsService {
     if (monthKey !== undefined && monthKey !== null && monthKey !== "" && !isMonthKey(monthKey)) {
       throw new BadRequestException("monthKey غير صالح — الصيغة المطلوبة YYYY-MM");
     }
-    const key = monthKey || new Date().toISOString().slice(0, 7);
+    const key = monthKey || localMonthKey();
     const payments = await this.paymentModel.find({ month_key: key }).lean();
     const paid = payments.filter((p) => p.status === "paid");
     const unpaid = payments.filter((p) => p.status === "unpaid");
