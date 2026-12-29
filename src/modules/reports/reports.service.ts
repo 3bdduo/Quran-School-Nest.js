@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import {
@@ -6,6 +6,7 @@ import {
   AttendanceRecord, PaymentRecord, MemorizationLog, EduStudentRef,
 } from "../../schemas";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
+import { isMonthKey } from "../../common/validation.utils";
 
 @Injectable()
 export class ReportsService {
@@ -28,6 +29,10 @@ export class ReportsService {
       this.teacherModel.countDocuments(),
     ]);
 
+    // monthKey جاي من الـ query، وبيتحط في regex — فلازم نتحقق منه الأول
+    if (monthKey !== undefined && monthKey !== null && monthKey !== "" && !isMonthKey(monthKey)) {
+      throw new BadRequestException("monthKey غير صالح — الصيغة المطلوبة YYYY-MM");
+    }
     const attendanceFilter: any = monthKey ? { date: { $regex: `^${monthKey}` } } : {};
     const attendanceRecords = await this.attendanceModel.find(attendanceFilter).lean();
     const total = attendanceRecords.length;
@@ -107,6 +112,9 @@ export class ReportsService {
 
   // Dashboard 4 — ملخص المدفوعات للشهر الحالي
   async dashboardPayments(monthKey?: string) {
+    if (monthKey !== undefined && monthKey !== null && monthKey !== "" && !isMonthKey(monthKey)) {
+      throw new BadRequestException("monthKey غير صالح — الصيغة المطلوبة YYYY-MM");
+    }
     const key = monthKey || new Date().toISOString().slice(0, 7);
     const payments = await this.paymentModel.find({ month_key: key }).lean();
     const paid = payments.filter((p) => p.status === "paid");
