@@ -90,7 +90,9 @@ export class StudentsService {
   async findByNationalId(nationalId: string) {
     const student = await this.studentModel.findOne({ national_id: nationalId }).lean();
     if (!student) throw new NotFoundException("الطالب غير موجود");
-    return student;
+    // مسار عام: ما نرجّعش هاش كلمة المرور ولا أي حقل داخلي
+    const { password, ...safe } = student as any;
+    return safe;
   }
 
   async findOne(id: string, user: CurrentUserPayload) {
