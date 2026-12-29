@@ -10,9 +10,10 @@ import {
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
 import { validateFullName, validateEgyptianNationalId, validateEgyptianPhone, toNonNegativeNumber } from "../../common/validation.utils";
 
+// العمر وتاريخ الميلاد مش هنا عن قصد: بيتحسبوا من الرقم القومي فقط
 const FIELD_MAP: Record<string, string> = {
   name: "name", phone: "phone", memorizedAmount: "memorized_amount", notes: "notes",
-  groupId: "group_id", dateOfBirth: "date_of_birth", age: "age", nationalId: "national_id",
+  groupId: "group_id", nationalId: "national_id",
   currentSurah: "current_surah", parentName: "parent_name",
 };
 

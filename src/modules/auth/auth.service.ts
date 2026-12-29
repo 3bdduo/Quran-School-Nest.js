@@ -67,28 +67,26 @@ export class AuthService {
           let teacherGroups = await this.groupModel.find({ teacher_id: teacherId }).lean();
           if (teacher.teacher_type === "group" && teacherGroups.length === 0) {
             const firstName = (teacher.full_name || "").trim().split(/\s+/)[0] || "المعلم";
+            // إنشاء الحلقة بشكل ذري: id ثابت للمعلم + upsert، فلو دخل مرتين في نفس اللحظة
+            // مش هيتعمل أكتر من حلقة واحدة، وما فيش أي drop index هنا
+            const autoGroupId = `auto-group-${teacherId}`;
+            let newG: any = null;
             try {
-              await this.groupModel.collection.dropIndex("teacher_username_1");
-            } catch {}
-            try {
-              const newG = await this.groupModel.create({
-                id: uuidv4(),
-                name: `حلقة أ. ${firstName}`,
-                teacher_id: teacherId,
-                teacher_username: teacher.username || `teacher_${teacherId.slice(0, 8)}`,
-                teacher_password: "",
-              });
-              teacherGroups = [newG as any];
-            } catch {
-              const newG = await this.groupModel.create({
-                id: uuidv4(),
-                name: `حلقة أ. ${firstName} (${teacher.username})`,
-                teacher_id: teacherId,
-                teacher_username: `${teacher.username}_${uuidv4().slice(0, 4)}`,
-                teacher_password: "",
-              }).catch(() => null);
-              if (newG) teacherGroups = [newG as any];
+              newG = await this.groupModel
+                .findOneAndUpdate(
+                  { id: autoGroupId },
+                  { $setOnInsert: { id: autoGroupId, name: `حلقة أ. ${firstName}`, teacher_id: teacherId } },
+                  { upsert: true, new: true, setDefaultsOnInsert: true },
+                )
+                .lean();
+            } catch (err: any) {
+              if (err?.code === 11000) {
+                newG = await this.groupModel.findOne({ id: autoGroupId }).lean();
+              } else {
+                newG = null;
+              }
             }
+            teacherGroups = newG ? [newG] : await this.groupModel.find({ teacher_id: teacherId }).lean();
           }
           groupIds = teacherGroups.map((g) => g.id);
         }
