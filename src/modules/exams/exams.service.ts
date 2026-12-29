@@ -1,9 +1,10 @@
-import { ForbiddenException, Injectable } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { v4 as uuidv4 } from "uuid";
 import { ExamRecord, Student } from "../../schemas";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
+import { isISODate, toNonNegativeNumber } from "../../common/validation.utils";
 
 @Injectable()
 export class ExamsService {
@@ -39,29 +40,62 @@ export class ExamsService {
   async create(user: CurrentUserPayload, eduGroupId: string, body: any) {
     if (user.role === "teacher" && user.eduGroupId !== eduGroupId) throw new ForbiddenException("ليس لديك صلاحية");
 
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    if (!name) throw new BadRequestException("اسم الامتحان مطلوب");
+    if (!isISODate(body?.date)) throw new BadRequestException("date غير صالح — الصيغة المطلوبة YYYY-MM-DD");
+    const maxScore = toNonNegativeNumber(body?.maxScore);
+    if (maxScore === null || maxScore <= 0) throw new BadRequestException("maxScore لازم يكون رقم أكبر من صفر");
+    if (!Array.isArray(body?.scores) || body.scores.length === 0) throw new BadRequestException("scores مطلوبة");
+
     const examId = uuidv4();
-    const docs = body.scores.map((s: any) => ({
-      id: examId, edu_group_id: eduGroupId, student_id: s.studentId, name: body.name, score: s.score, max_score: body.maxScore, date: body.date,
-    }));
+    const seen = new Set<string>();
+    const docs = body.scores.map((s: any) => {
+      if (!s?.studentId) throw new BadRequestException("studentId مطلوب لكل طالب");
+      if (seen.has(s.studentId)) throw new BadRequestException(`الطالب ${s.studentId} مكرر في نفس الامتحان`);
+      seen.add(s.studentId);
+      const score = toNonNegativeNumber(s.score);
+      if (score === null) throw new BadRequestException(`درجة الطالب ${s.studentId} غير صالحة`);
+      if (score > maxScore) throw new BadRequestException(`درجة الطالب ${s.studentId} أكبر من النهاية العظمى (${maxScore})`);
+      return { id: examId, edu_group_id: eduGroupId, student_id: s.studentId, name, score, max_score: maxScore, date: body.date };
+    });
+
+    // الطلاب لازم يكونوا موجودين فعلاً
+    const found = await this.studentModel.countDocuments({ id: { $in: [...seen] } });
+    if (found !== seen.size) throw new NotFoundException("بعض الطلاب غير موجودين");
+
     await this.examModel.insertMany(docs);
 
-    return { examId, name: body.name, maxScore: body.maxScore, date: body.date, scores: body.scores };
+    return { examId, name, maxScore, date: body.date, scores: body.scores };
   }
 
   async update(user: CurrentUserPayload, eduGroupId: string, examId: string, body: any) {
     if (user.role === "teacher" && user.eduGroupId !== eduGroupId) throw new ForbiddenException("ليس لديك صلاحية");
 
     const filter = { id: examId, edu_group_id: eduGroupId };
-    if (body.name || body.maxScore || body.date) {
-      const update: any = {};
-      if (body.name) update.name = body.name;
-      if (body.maxScore) update.max_score = body.maxScore;
-      if (body.date) update.date = body.date;
-      await this.examModel.updateMany(filter, update);
+    const update: any = {};
+    if (body?.name !== undefined) {
+      if (!String(body.name).trim()) throw new BadRequestException("اسم الامتحان مطلوب");
+      update.name = body.name;
     }
-    if (body.scores) {
+    if (body?.maxScore !== undefined) {
+      const maxScore = toNonNegativeNumber(body.maxScore);
+      if (maxScore === null || maxScore <= 0) throw new BadRequestException("maxScore لازم يكون رقم أكبر من صفر");
+      update.max_score = maxScore;
+    }
+    if (body?.date !== undefined) {
+      if (!isISODate(body.date)) throw new BadRequestException("date غير صالح — الصيغة المطلوبة YYYY-MM-DD");
+      update.date = body.date;
+    }
+    if (Object.keys(update).length) {
+      await this.examModel.updateMany(filter, update, { runValidators: true });
+    }
+    if (body?.scores !== undefined) {
+      if (!Array.isArray(body.scores)) throw new BadRequestException("scores غير صالح");
       for (const s of body.scores) {
-        await this.examModel.updateOne({ ...filter, student_id: s.studentId }, { score: s.score });
+        if (!s?.studentId) throw new BadRequestException("studentId مطلوب لكل طالب");
+        const score = toNonNegativeNumber(s.score);
+        if (score === null) throw new BadRequestException(`درجة الطالب ${s.studentId} غير صالحة`);
+        await this.examModel.updateOne({ ...filter, student_id: s.studentId }, { score }, { runValidators: true });
       }
     }
     return { message: "تم التحديث" };
