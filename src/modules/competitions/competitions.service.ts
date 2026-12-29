@@ -15,6 +15,9 @@ import {
   EduStudentRef,
 } from "../../schemas";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
+import { toNonNegativeNumber } from "../../common/validation.utils";
+
+const COMPETITION_TYPES = ["external", "internal"];
 
 @Injectable()
 export class CompetitionsService {
@@ -90,22 +93,37 @@ export class CompetitionsService {
     competition_type?: "external" | "internal";
     max_score?: number;
   }) {
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    if (!name) throw new BadRequestException("اسم المسابقة مطلوب");
+    const year = body?.year === undefined || body?.year === null ? "" : String(body.year).trim();
+    if (!year) throw new BadRequestException("السنة مطلوبة");
+    const competitionType = body?.competition_type || "external";
+    if (!COMPETITION_TYPES.includes(competitionType)) {
+      throw new BadRequestException("competition_type غير صالح — القيم المسموحة: external, internal");
+    }
+    let maxScore = 100;
+    if (body?.max_score !== undefined && body?.max_score !== null && (body as any).max_score !== "") {
+      const parsed = toNonNegativeNumber(body.max_score);
+      if (parsed === null || parsed <= 0) throw new BadRequestException("max_score لازم يكون رقم أكبر من صفر");
+      maxScore = parsed;
+    }
+
     const id = uuidv4();
     await this.competitionModel.create({
       id,
-      name: body.name,
+      name,
       description: body.description || null,
-      year: body.year,
-      competition_type: body.competition_type || "external",
-      max_score: body.max_score ?? 100,
+      year,
+      competition_type: competitionType,
+      max_score: maxScore,
     });
     return {
       id,
-      name: body.name,
+      name,
       description: body.description,
-      year: body.year,
-      competition_type: body.competition_type || "external",
-      max_score: body.max_score ?? 100,
+      year,
+      competition_type: competitionType,
+      max_score: maxScore,
     };
   }
 
@@ -121,11 +139,27 @@ export class CompetitionsService {
     },
   ) {
     const update: any = {};
-    if (body.name) update.name = body.name;
+    if (body.name !== undefined) {
+      if (!String(body.name).trim()) throw new BadRequestException("اسم المسابقة مطلوب");
+      update.name = body.name;
+    }
     if (body.description !== undefined) update.description = body.description;
-    if (body.year) update.year = body.year;
-    if (body.competition_type) update.competition_type = body.competition_type;
-    if (body.max_score !== undefined) update.max_score = body.max_score;
+    if (body.year !== undefined) {
+      const year = body.year === null ? "" : String(body.year).trim();
+      if (!year) throw new BadRequestException("السنة مطلوبة");
+      update.year = year;
+    }
+    if (body.competition_type !== undefined) {
+      if (!COMPETITION_TYPES.includes(body.competition_type)) {
+        throw new BadRequestException("competition_type غير صالح — القيم المسموحة: external, internal");
+      }
+      update.competition_type = body.competition_type;
+    }
+    if (body.max_score !== undefined) {
+      const parsed = toNonNegativeNumber(body.max_score);
+      if (parsed === null || parsed <= 0) throw new BadRequestException("max_score لازم يكون رقم أكبر من صفر");
+      update.max_score = parsed;
+    }
     if (Object.keys(update).length === 0)
       throw new BadRequestException("لا يوجد بيانات");
     const comp = await this.competitionModel
@@ -300,8 +334,19 @@ export class CompetitionsService {
       );
     }
 
+    // التحقق من الدرجات قبل أي حذف — عشان ما نضيعش نتائج قديمة على بيانات غلط
+    const seen = new Set<string>();
+    const clean = results.map((r) => {
+      if (!r?.studentId) throw new BadRequestException("studentId مطلوب لكل نتيجة");
+      if (seen.has(r.studentId)) throw new BadRequestException(`الطالب ${r.studentId} مكرر في النتائج`);
+      seen.add(r.studentId);
+      const score = toNonNegativeNumber(r.score);
+      if (score === null) throw new BadRequestException(`درجة الطالب ${r.studentId} غير صالحة`);
+      return { ...r, score };
+    });
+
     // ترتيب تلقائي تنازلي حسب الدرجة
-    const sorted = [...results].sort((a, b) => b.score - a.score);
+    const sorted = [...clean].sort((a, b) => b.score - a.score);
     const finalResults = sorted.map((r, idx) => ({ ...r, rank: idx + 1 }));
 
     await this.resultModel.deleteMany({ competition_id: competitionId });
