@@ -226,9 +226,8 @@ export class FilesVaultService {
     const fileDoc = await this.fileModel.findById(id);
     if (!fileDoc) throw new NotFoundException("الملف غير موجود");
 
-    // زيادة عداد التنزيلات
-    fileDoc.download_count = (fileDoc.download_count || 0) + 1;
-    await fileDoc.save();
+    // زيادة عداد التنزيلات بشكل ذري (زيادة واحدة مش overwrite)
+    await this.fileModel.updateOne({ _id: fileDoc._id }, { $inc: { download_count: 1 } });
 
     const bucket = this.getBucket();
     const stream = bucket.openDownloadStream(fileDoc.gridfs_id);
@@ -244,10 +243,16 @@ export class FilesVaultService {
     const update: any = {};
     if (body.name !== undefined) update.name = body.name.trim();
     if (body.notes !== undefined) update.notes = body.notes.trim();
-    if (body.category !== undefined) update.category = body.category;
+    if (body.category !== undefined) {
+      const categories = ["documents", "spreadsheets", "images", "audio", "archives", "other"];
+      if (!categories.includes(body.category)) throw new BadRequestException("category غير صالح");
+      update.category = body.category;
+    }
     if (body.isPublic !== undefined) update.is_public = body.isPublic;
 
-    const updated = await this.fileModel.findByIdAndUpdate(id, { $set: update }, { new: true }).lean();
+    const updated = await this.fileModel
+      .findByIdAndUpdate(id, { $set: update }, { new: true, runValidators: true })
+      .lean();
     if (!updated) throw new NotFoundException("الملف غير موجود");
     return updated;
   }
