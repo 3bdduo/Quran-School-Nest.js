@@ -28,6 +28,7 @@ import { MediaLibraryModule } from "./modules/media-library/media-library.module
 import { TeacherProfilesModule } from "./modules/teacher-profiles/teacher-profiles.module";
 import { ContactModule } from "./modules/contact/contact.module";
 import { AssistantModule } from "./modules/assistant/assistant.module";
+import { QuranContentModule } from "./modules/quran-content/quran-content.module";
 import { SeedModule } from "./seed/seed.module";
 
 @Module({
@@ -65,6 +66,7 @@ import { SeedModule } from "./seed/seed.module";
     TeacherProfilesModule,
     ContactModule,
     AssistantModule,
+    QuranContentModule,
     SeedModule,
   ],
 })
