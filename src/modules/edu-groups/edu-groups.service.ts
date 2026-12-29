@@ -132,7 +132,7 @@ export class EduGroupsService {
     }
 
     const id = uuidv4();
-    const teacherId = uuidv4();
+    let teacherId = uuidv4();
     const hashed = await bcrypt.hash(body.teacherPassword, 10);
 
     // توليد username إن لم يكن مُعطى
@@ -168,6 +168,8 @@ export class EduGroupsService {
         const existingTeacher = await this.teacherModel.findOne({ national_id: nationalId }).lean();
         if (existingTeacher) {
           username = existingTeacher.username;
+          // نربط المجموعة بالحساب الموجود فعلاً بدل teacher_id وهمي
+          teacherId = existingTeacher.id;
         }
       }
     }
@@ -262,6 +264,8 @@ export class EduGroupsService {
 
   async addStudent(id: string, user: CurrentUserPayload, studentId: string) {
     if (user.role === "teacher" && user.eduGroupId !== id) throw new ForbiddenException("ليس لديك صلاحية");
+    const student = await this.studentModel.exists({ id: studentId });
+    if (!student) throw new NotFoundException("الطالب غير موجود");
     await this.eduStudentRefModel.findOneAndUpdate(
       { edu_group_id: id, student_id: studentId },
       { edu_group_id: id, student_id: studentId },
@@ -274,7 +278,14 @@ export class EduGroupsService {
     if (user.role === "teacher" && user.eduGroupId !== id) throw new ForbiddenException("ليس لديك صلاحية");
     if (!studentIds || !studentIds.length) return { count: 0 };
 
-    const operations = studentIds.map((sid) => ({
+    // ما نربطش طلاب مش موجودين
+    const uniqueIds = [...new Set(studentIds)];
+    const foundStudents = await this.studentModel.find({ id: { $in: uniqueIds } }, { id: 1 }).lean();
+    const foundIds = new Set(foundStudents.map((st) => st.id));
+    const missing = uniqueIds.filter((sid) => !foundIds.has(sid));
+    if (missing.length) throw new NotFoundException(`بعض الطلاب غير موجودين: ${missing.join(", ")}`);
+
+    const operations = uniqueIds.map((sid) => ({
       updateOne: {
         filter: { edu_group_id: id, student_id: sid },
         update: { $set: { edu_group_id: id, student_id: sid } },
@@ -283,7 +294,7 @@ export class EduGroupsService {
     }));
 
     await this.eduStudentRefModel.bulkWrite(operations);
-    return { message: "تمت إضافة الطلاب المحددين بنجاح", count: studentIds.length };
+    return { message: "تمت إضافة الطلاب المحددين بنجاح", count: uniqueIds.length };
   }
 
   async removeStudent(id: string, user: CurrentUserPayload, studentId: string) {
