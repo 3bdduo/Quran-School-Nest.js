@@ -1,9 +1,10 @@
-import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { PaymentRecord, Student } from "../../schemas";
 
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
+import { PAYMENT_STATUSES, isISODate, isMonthKey, toNonNegativeNumber } from "../../common/validation.utils";
 
 @Injectable()
 export class PaymentsService {
@@ -28,10 +29,34 @@ export class PaymentsService {
   }
 
   async updateMonth(studentId: string, monthKey: string, body: any) {
+    if (!isMonthKey(monthKey)) throw new BadRequestException("monthKey غير صالح — الصيغة المطلوبة YYYY-MM");
+
+    const update: any = {};
+    if (body?.status !== undefined) {
+      if (!(PAYMENT_STATUSES as readonly string[]).includes(body.status)) {
+        throw new BadRequestException("status غير صالح — القيم المسموحة: paid, unpaid, exempt");
+      }
+      update.status = body.status;
+    }
+    if (body?.amount !== undefined && body?.amount !== null && body?.amount !== "") {
+      const amount = toNonNegativeNumber(body.amount);
+      if (amount === null) throw new BadRequestException("amount لازم يكون رقم غير سالب");
+      update.amount = amount;
+    }
+    if (body?.paidDate && !isISODate(body.paidDate)) {
+      throw new BadRequestException("paidDate غير صالح — الصيغة المطلوبة YYYY-MM-DD");
+    }
+    update.paid_date = body?.paidDate || null;
+    if (body?.note !== undefined) update.note = body.note || null;
+
+    // ما نسجلش دفعة لطالب مش موجود
+    const student = await this.studentModel.exists({ id: studentId });
+    if (!student) throw new NotFoundException("الطالب غير موجود");
+
     const record = await this.paymentModel.findOneAndUpdate(
       { student_id: studentId, month_key: monthKey },
-      { student_id: studentId, month_key: monthKey, status: body.status, amount: body.amount, paid_date: body.paidDate || null, note: body.note || null },
-      { upsert: true, new: true },
+      { $set: { student_id: studentId, month_key: monthKey, ...update } },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     ).lean();
 
     return record;
