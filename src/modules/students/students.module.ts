@@ -5,7 +5,7 @@ import {
   AttendanceRecord, AttendanceRecordSchema, MemorizationLog, MemorizationLogSchema,
   EduStudentRef, EduStudentRefSchema, EduAttendanceRecord, EduAttendanceRecordSchema,
   ExamRecord, ExamRecordSchema, CompetitionParticipant, CompetitionParticipantSchema,
-  CompetitionResult, CompetitionResultSchema,
+  CompetitionResult, CompetitionResultSchema, Group, GroupSchema,
 } from "../../schemas";
 import { StudentsService } from "./students.service";
 import { StudentsController } from "./students.controller";
@@ -24,6 +24,7 @@ import { StudentsController } from "./students.controller";
       { name: ExamRecord.name, schema: ExamRecordSchema },
       { name: CompetitionParticipant.name, schema: CompetitionParticipantSchema },
       { name: CompetitionResult.name, schema: CompetitionResultSchema },
+      { name: Group.name, schema: GroupSchema },
     ]),
   ],
   controllers: [StudentsController],

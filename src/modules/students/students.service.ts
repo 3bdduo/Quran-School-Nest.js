@@ -5,10 +5,10 @@ import * as bcrypt from "bcryptjs";
 import { v4 as uuidv4 } from "uuid";
 import {
   Student, Settings, PaymentRecord, AttendanceRecord, MemorizationLog,
-  EduStudentRef, EduAttendanceRecord, ExamRecord, CompetitionParticipant, CompetitionResult,
+  EduStudentRef, EduAttendanceRecord, ExamRecord, CompetitionParticipant, CompetitionResult, Group,
 } from "../../schemas";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
-import { validateFullName, validateEgyptianNationalId, validateEgyptianPhone } from "../../common/validation.utils";
+import { validateFullName, validateEgyptianNationalId, validateEgyptianPhone, toNonNegativeNumber } from "../../common/validation.utils";
 
 const FIELD_MAP: Record<string, string> = {
   name: "name", phone: "phone", memorizedAmount: "memorized_amount", notes: "notes",
@@ -61,6 +61,7 @@ export class StudentsService {
     @InjectModel(ExamRecord.name) private readonly examModel: Model<ExamRecord>,
     @InjectModel(CompetitionParticipant.name) private readonly competitionParticipantModel: Model<CompetitionParticipant>,
     @InjectModel(CompetitionResult.name) private readonly competitionResultModel: Model<CompetitionResult>,
+    @InjectModel(Group.name) private readonly groupModel: Model<Group>,
 
   ) {}
 
@@ -250,11 +251,25 @@ export class StudentsService {
   }
 
   async update(id: string, user: CurrentUserPayload, body: any) {
+    // ─── التحقق من صحة البيانات قبل أي كتابة ──────────────
+    if (body.name !== undefined) {
+      const nameCheck = validateFullName(body.name);
+      if (!nameCheck.valid) throw new ConflictException(nameCheck.message);
+    }
+    if (body.phone) {
+      const phoneCheck = validateEgyptianPhone(body.phone);
+      if (!phoneCheck.valid) throw new ConflictException(phoneCheck.message);
+    }
+    if (body.nationalId !== undefined) {
+      const nidCheck = validateEgyptianNationalId(body.nationalId);
+      if (!nidCheck.valid) throw new ConflictException(nidCheck.message);
+    }
+
     const update: any = {};
     for (const [camel, snake] of Object.entries(FIELD_MAP)) {
       if (body[camel] !== undefined) update[snake] = body[camel];
     }
-    
+
     // إعادة الحساب لو اتغير الرقم القومي
     if (body.nationalId) {
       const { dateOfBirth, age } = extractDataFromNationalId(body.nationalId);
@@ -269,9 +284,22 @@ export class StudentsService {
       delete update.group_id; // المدرس لا يغير مجموعة الطالب
     }
 
+    // الحلقة لازم تكون موجودة فعلاً — عشان ما يبقاش فيه طالب في حلقة وهمية
+    if (update.group_id !== undefined && update.group_id !== null && update.group_id !== "") {
+      const group = await this.groupModel.exists({ id: update.group_id });
+      if (!group) throw new NotFoundException("الحلقة غير موجودة");
+    }
+
     if (Object.keys(update).length === 0) throw new ConflictException("لا يوجد بيانات للتحديث");
 
-    return this.studentModel.findOneAndUpdate({ id }, update, { new: true }).lean();
+    try {
+      return await this.studentModel
+        .findOneAndUpdate({ id }, update, { new: true, runValidators: true })
+        .lean();
+    } catch (err: any) {
+      if (err?.code === 11000) throw new ConflictException("الرقم القومي موجود بالفعل");
+      throw err;
+    }
   }
 
   async remove(id: string) {
@@ -287,7 +315,10 @@ export class StudentsService {
   }
 
   async updateMonthlyFee(id: string, fee: number) {
-    if (!fee) throw new ConflictException("fee مطلوب");
-    return this.studentModel.findOneAndUpdate({ id }, { monthly_fee: fee }, { new: true }).lean();
+    const value = toNonNegativeNumber(fee);
+    if (value === null || value <= 0) throw new ConflictException("fee لازم يكون رقم أكبر من صفر");
+    return this.studentModel
+      .findOneAndUpdate({ id }, { monthly_fee: value }, { new: true, runValidators: true })
+      .lean();
   }
 }
